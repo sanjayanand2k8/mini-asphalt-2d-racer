@@ -1,170 +1,159 @@
-/* ==== Configuration ==== */
-const CONFIG = {
-  laneCount: 3,
-  laneWidth: 120,
-  roadSpeed: 4,
-  player: {
-    width: 40,
-    height: 80,
-    maxSpeed: 8,
-    accel: 0.4,
-    decel: 0.2,
-  },
-  traffic: {
-    minInterval: 80,
-    maxInterval: 180,
-    speedRange: [3, 6],
-  },
-};
+/* ==== 3D Asphalt Racer – Three.js ==== */
 
-/* ==== Canvas setup ==== */
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+/* ---- Scene setup ---- */
 const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a2e);
+scene.fog = new THREE.Fog(0x1a1a2e, 40, 120);
 
-const W = canvas.width;
-const H = canvas.height;
-const laneX = Array.from({ length: CONFIG.laneCount }, (_, i) => i * CONFIG.laneWidth);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
+camera.position.set(0, 3, 8);
+camera.lookAt(0, 0, -20);
 
-/* ==== Game state ==== */
-let frame = 0;
-let score = 0;
-let gameOver = false;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
-const player = {
-  lane: 1,
-  y: H - CONFIG.player.height - 20,
-  speed: 0,
-};
+/* ---- Lighting ---- */
+const ambient = new THREE.AmbientLight(0x404060, 0.6);
+scene.add(ambient);
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(5, 10, 5);
+scene.add(sun);
 
-const traffic = [];
+/* ---- Road ---- */
+const roadWidth = 12;
+const roadLength = 200;
+const roadGeo = new THREE.PlaneGeometry(roadWidth, roadLength);
+const roadMat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.8 });
+const road = new THREE.Mesh(roadGeo, roadMat);
+road.rotation.x = -Math.PI / 2;
+road.position.z = -roadLength / 2 + 10;
+scene.add(road);
 
-/* ==== Input handling ==== */
-const keys = { ArrowLeft: false, ArrowRight: false, ArrowUp: false };
-window.addEventListener('keydown', e => {
-  if (e.key in keys) keys[e.key] = true;
-});
-window.addEventListener('keyup', e => {
-  if (e.key in keys) keys[e.key] = false;
-});
-
-/* ==== Helper functions ==== */
-function rand(min, max) {
-  return Math.random() * (max - min) + min;
+/* ---- Lane markings ---- */
+for (let i = 0; i < 3; i++) {
+  const markGeo = new THREE.PlaneGeometry(0.3, roadLength);
+  const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const mark = new THREE.Mesh(markGeo, markMat);
+  mark.rotation.x = -Math.PI / 2;
+  mark.position.x = -roadWidth / 2 + (i + 1) * (roadWidth / 3);
+  mark.position.z = road.position.z;
+  scene.add(mark);
 }
+
+/* ---- Player car ---- */
+const carGeo = new THREE.BoxGeometry(1.4, 0.8, 2.8);
+const carMat = new THREE.MeshStandardMaterial({ color: 0x4da6ff, metalness: 0.6, roughness: 0.3 });
+const playerCar = new THREE.Mesh(carGeo, carMat);
+playerCar.position.set(0, 0.4, 0);
+scene.add(playerCar);
+
+/* ---- Traffic ---- */
+const traffic = [];
+const trafficGeo = new THREE.BoxGeometry(1.4, 0.8, 2.8);
+const trafficMat = new THREE.MeshStandardMaterial({ color: 0xff5555, metalness: 0.5, roughness: 0.4 });
 
 function spawnTraffic() {
-  const lane = Math.floor(Math.random() * CONFIG.laneCount);
-  const speed = rand(...CONFIG.traffic.speedRange);
-  const car = {
-    lane,
-    y: -80,
-    speed,
-    width: CONFIG.player.width,
-    height: CONFIG.player.height,
-    color: '#ff5555',
-  };
-  traffic.push(car);
+  const lane = Math.floor(Math.random() * 3);
+  const x = -roadWidth / 2 + (lane + 0.5) * (roadWidth / 3);
+  const car = new THREE.Mesh(trafficGeo, trafficMat.clone());
+  car.position.set(x, 0.4, -60);
+  scene.add(car);
+  traffic.push({ mesh: car, speed: 0.3 + Math.random() * 0.4 });
 }
 
-/* ==== Main loop ==== */
-function update() {
+/* ---- Game state ---- */
+let speed = 0;
+let score = 0;
+let gameOver = false;
+const keys = {};
+let spawnTimer = 0;
+let lastTime = performance.now();
+
+window.addEventListener('keydown', e => { keys[e.key] = true; });
+window.addEventListener('keyup', e => { keys[e.key] = false; });
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ---- Update ---- */
+function update(dt) {
   if (gameOver) return;
 
-  // ---- player lane movement ----
-  if (keys.ArrowLeft && player.lane > 0) player.lane--;
-  if (keys.ArrowRight && player.lane < CONFIG.laneCount - 1) player.lane++;
+  // steering
+  if (keys['ArrowLeft']) playerCar.position.x -= 0.08;
+  if (keys['ArrowRight']) playerCar.position.x += 0.08;
+  // clamp to road
+  playerCar.position.x = Math.max(-roadWidth / 2 + 1, Math.min(roadWidth / 2 - 1, playerCar.position.x));
 
-  // ---- acceleration / speed ----
-  if (keys.ArrowUp) {
-    player.speed = Math.min(player.speed + CONFIG.player.accel, CONFIG.player.maxSpeed);
-  } else {
-    player.speed = Math.max(player.speed - CONFIG.player.decel, 0);
-  }
+  // acceleration
+  if (keys['ArrowUp']) speed = Math.min(speed + 0.02, 1.2);
+  else speed = Math.max(speed - 0.01, 0.3);
 
-  // ---- road scrolling (affects score) ----
-  score += Math.floor(CONFIG.roadSpeed + player.speed);
+  // move road & markings toward camera (fake scroll)
+  road.position.z += speed;
+  if (road.position.z > 10) road.position.z = -roadLength / 2 + 10;
+  // lane marks
+  scene.children.forEach(child => {
+    if (child.geometry && child.geometry.type === 'PlaneGeometry' && child !== road) {
+      child.position.z += speed;
+      if (child.position.z > 10) child.position.z = -roadLength / 2 + 10;
+    }
+  });
 
-  // ---- traffic spawning ----
-  if (frame % Math.floor(rand(CONFIG.traffic.minInterval, CONFIG.traffic.maxInterval)) === 0) {
+  // spawn traffic
+  spawnTimer -= dt;
+  if (spawnTimer <= 0) {
     spawnTraffic();
+    spawnTimer = 1.5 + Math.random() * 2;
   }
 
-  // ---- move traffic cars ----
+  // move traffic
   for (let i = traffic.length - 1; i >= 0; i--) {
-    const car = traffic[i];
-    car.y += car.speed + CONFIG.roadSpeed + player.speed;
-    if (car.y > H) traffic.splice(i, 1);
+    const t = traffic[i];
+    t.mesh.position.z += t.speed + speed;
+    if (t.mesh.position.z > 15) {
+      scene.remove(t.mesh);
+      traffic.splice(i, 1);
+      score += 10;
+    }
   }
 
-  // ---- collision detection ----
-  const playerRect = {
-    x: laneX[player.lane] + (CONFIG.laneWidth - CONFIG.player.width) / 2,
-    y: player.y,
-    w: CONFIG.player.width,
-    h: CONFIG.player.height,
-  };
-  for (const car of traffic) {
-    const carRect = {
-      x: laneX[car.lane] + (CONFIG.laneWidth - car.width) / 2,
-      y: car.y,
-      w: car.width,
-      h: car.height,
-    };
-    if (
-      playerRect.x < carRect.x + carRect.w &&
-      playerRect.x + playerRect.w > carRect.x &&
-      playerRect.y < carRect.y + carRect.h &&
-      playerRect.y + playerRect.h > carRect.y
-    ) {
+  // collision
+  const pBox = new THREE.Box3().setFromObject(playerCar);
+  for (const t of traffic) {
+    const tBox = new THREE.Box3().setFromObject(t.mesh);
+    if (pBox.intersectsBox(tBox)) {
       gameOver = true;
       document.getElementById('status').textContent = '💥 Crash! Game over.';
       break;
     }
   }
+
+  // HUD
+  const kmh = Math.round(speed * 100);
+  document.getElementById('score').textContent = `Speed: ${kmh} km/h  |  Score: ${score}`;
 }
 
-/* ==== Rendering ==== */
-function drawRoad() {
-  ctx.fillStyle = '#2b2b2b';
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.strokeStyle = '#777';
-  ctx.lineWidth = 2;
-  for (let i = 1; i < CONFIG.laneCount; i++) {
-    const x = i * CONFIG.laneWidth;
-    ctx.setLineDash([20, 20]);
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, H);
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
-}
-
-function drawCar(x, y, w, h, color) {
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, h);
-}
-
-function render() {
-  drawRoad();
-
-  const px = laneX[player.lane] + (CONFIG.laneWidth - CONFIG.player.width) / 2;
-  drawCar(px, player.y, CONFIG.player.width, CONFIG.player.height, '#4da6ff');
-
-  for (const car of traffic) {
-    const cx = laneX[car.lane] + (CONFIG.laneWidth - car.width) / 2;
-    drawCar(cx, car.y, car.width, car.height, car.color);
-  }
-
-  document.getElementById('score').textContent = `Score: ${score}`;
-}
-
-/* ==== Game loop ==== */
+/* ---- Render loop ---- */
 function loop() {
-  frame++;
-  update();
-  render();
-  if (!gameOver) requestAnimationFrame(loop);
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+  update(dt);
+  renderer.render(scene, camera);
 }
-requestAnimationFrame(loop);
+loop();
+
+/* ---- Resize ---- */
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
