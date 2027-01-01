@@ -1,0 +1,35 @@
+/* Page layout – center the canvas */
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #111;
+  font-family: sans-serif;
+  color: #fff;
+  overflow: hidden;
+}
+
+.game-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
+  position: relative;
+}
+
+/* Canvas gets a subtle border */
+#gameCanvas {
+  background: #2b2b2b;
+  border: 3px solid #555;
+}
+
+/* UI overlay (score + status) */
+#uiOverlay {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 1.1rem;
+  pointer-events: none;
+}
