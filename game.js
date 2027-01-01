@@ -23,7 +23,7 @@ const ctx = canvas.getContext('2d');
 
 const W = canvas.width;
 const H = canvas.height;
-const laneX = Array.from({ length: CONFIG.laneCount }, (_, i) => i * CONFIG.laneX);
+const laneX = Array.from({ length: CONFIG.laneCount }, (_, i) => i * CONFIG.laneWidth);
 
 /* ==== Game state ==== */
 let frame = 0;
